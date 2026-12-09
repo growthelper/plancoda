@@ -1,0 +1,199 @@
+{
+  "evidence": [
+    {
+      "id": "sample-catalog",
+      "kind": "sample",
+      "source": "Illustrative summit catalog",
+      "detail": "Sample rates are tax-inclusive. Confirmed and locked statuses represent demo commitments. No figures are live supplier quotes."
+    },
+    {
+      "id": "sample-venue-limit",
+      "kind": "sample",
+      "source": "Illustrative venue capacity",
+      "detail": "Sample guest-only layout limit of 200 seated guests. Staff are counted separately in this fixture."
+    }
+  ],
+  "resources": [
+    {
+      "id": "forum-hall",
+      "label": "Forum Hall",
+      "exclusive": true,
+      "capacity": {
+        "count": 200,
+        "scope": "guests-only",
+        "evidenceId": "sample-venue-limit"
+      }
+    }
+  ],
+  "costs": [
+    {
+      "id": "venue",
+      "label": "Venue hire",
+      "options": [
+        {
+          "id": "forum-rental",
+          "label": "Forum Hall · full day",
+          "quantity": 1,
+          "allInUnitPrice": 2500000,
+          "additionalFees": 0,
+          "guestsCovered": null,
+          "evidenceId": "sample-catalog",
+          "timing": [],
+          "followup": null
+        }
+      ],
+      "selection": "forum-rental",
+      "commitment": "confirmed",
+      "optional": false,
+      "paid": 500000,
+      "changeBy": null
+    },
+    {
+      "id": "catering",
+      "label": "Guest catering",
+      "options": [
+        {
+          "id": "standard-menu",
+          "label": "Standard lunch service",
+          "quantity": 180,
+          "allInUnitPrice": 20000,
+          "additionalFees": 0,
+          "guestsCovered": 180,
+          "evidenceId": "sample-catalog",
+          "timing": [],
+          "followup": null
+        },
+        {
+          "id": "essential-menu",
+          "label": "Essential lunch service",
+          "quantity": 180,
+          "allInUnitPrice": 15000,
+          "additionalFees": 0,
+          "guestsCovered": 180,
+          "evidenceId": "sample-catalog",
+          "timing": [],
+          "followup": {
+            "owner": "Food & beverage lead",
+            "due": -2220,
+            "criterion": "Confirm the 180-guest essential menu, dietary counts and unchanged lunch service time with catering."
+          }
+        }
+      ],
+      "selection": "standard-menu",
+      "commitment": "uncommitted",
+      "optional": false,
+      "paid": 0,
+      "changeBy": "2027-05-19T12:00:00.000Z"
+    },
+    {
+      "id": "av",
+      "label": "Audio & visual",
+      "options": [
+        {
+          "id": "av-package",
+          "label": "Stage, projection and audio",
+          "quantity": 1,
+          "allInUnitPrice": 1200000,
+          "additionalFees": 0,
+          "guestsCovered": null,
+          "evidenceId": "sample-catalog",
+          "timing": [],
+          "followup": null
+        }
+      ],
+      "selection": "av-package",
+      "commitment": "locked",
+      "optional": false,
+      "paid": 0,
+      "changeBy": null
+    },
+    {
+      "id": "staffing",
+      "label": "Event staffing",
+      "options": [
+        {
+          "id": "crew-package",
+          "label": "Floor crew, including crew meals",
+          "quantity": 1,
+          "allInUnitPrice": 600000,
+          "additionalFees": 0,
+          "guestsCovered": null,
+          "evidenceId": "sample-catalog",
+          "timing": [],
+          "followup": null
+        }
+      ],
+      "selection": "crew-package",
+      "commitment": "confirmed",
+      "optional": false,
+      "paid": 0,
+      "changeBy": null
+    },
+    {
+      "id": "decor",
+      "label": "Decor package",
+      "options": [
+        {
+          "id": "floral-package",
+          "label": "Lobby florals and accents",
+          "quantity": 1,
+          "allInUnitPrice": 600000,
+          "additionalFees": 0,
+          "guestsCovered": null,
+          "evidenceId": "sample-catalog",
+          "timing": [],
+          "followup": null
+        }
+      ],
+      "selection": "floral-package",
+      "commitment": "uncommitted",
+      "optional": true,
+      "paid": 0,
+      "changeBy": "2027-05-19T12:00:00.000Z"
+    },
+    {
+      "id": "printing",
+      "label": "Printed materials",
+      "options": [
+        {
+          "id": "program-print",
+          "label": "Badges and programs",
+          "quantity": 1,
+          "allInUnitPrice": 300000,
+          "additionalFees": 0,
+          "guestsCovered": null,
+          "evidenceId": "sample-catalog",
+          "timing": [],
+          "followup": null
+        }
+      ],
+      "selection": "program-print",
+      "commitment": "uncommitted",
+      "optional": true,
+      "paid": 0,
+      "changeBy": "2027-05-19T12:00:00.000Z"
+    },
+    {
+      "id": "transport",
+      "label": "Equipment transport",
+      "options": [
+        {
+          "id": "van-transfer",
+          "label": "Equipment transfer and return",
+          "quantity": 1,
+          "allInUnitPrice": 200000,
+          "additionalFees": 0,
+          "guestsCovered": null,
+          "evidenceId": "sample-catalog",
+          "timing": [],
+          "followup": null
+        }
+      ],
+      "selection": "van-transfer",
+      "commitment": "locked",
+      "optional": false,
+      "paid": 0,
+      "changeBy": null
+    }
+  ]
+}

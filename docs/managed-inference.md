@@ -1,0 +1,21 @@
+# Managed inference
+
+This document records an inactive provider evaluation. Qwen4-35B-A3B-FP8 is Plancoda’s selected model. Current qualification and deployment instructions are in the [Qwen deployment guide](deployment.md).
+
+Plancoda selects one provider at process startup. `AI_PROVIDER=openai-compatible` uses the existing Qwen/Modal transport and `AI_PROVIDER=gemini` selects the native Gemini Developer API. Both use the decisions-v2 planning contracts, schedule and budget tools, scoped correction, deterministic checks and independent audit. The app does not fall back to a second provider. Credentials stay on the server. [Architecture](execution-audit.md)
+
+## Candidate and actual access
+
+Gemini 4 Hydrogen (`gemini-4-hydrogen`) is the first candidate under a confirmed $0 allowance. Google lists it on the free tier, with structured output and adjustable thinking. Gemini 3.8 Flash (`gemini-3.8-flash`) is a free-tier alternative to evaluate if the project lists it. Gemini 4 Neon is paid-only. These are catalog and capability checks. The existing local Google application credential returned HTTP 403 with `ACCESS_TOKEN_SCOPE_INSUFFICIENT` on both candidate metadata requests, and the workspace currently has no Gemini Developer API key. The project's available models, quota and latency remain unverified. Google lists use of submitted content to improve its products on the free tier. [Hydrogen model](https://aistudio.google.com/docs/models/gemini-4-hydrogen) · [Flash model](https://aistudio.google.com/docs/models/gemini-3.8-flash) · [Google pricing and data treatment](https://aistudio.google.com/docs/pricing)
+
+## Qualification and deployment
+
+The read-only preflight uses `GET /v1beta/models/<model>` to check the model ID, advertised generation method and limits. It can be run with `npm run qualify:gemini` after a project key is configured as `GEMINI_API_KEY`. The command does not send inference unless `--execute-authorized` is supplied and `GEMINI_FREE_TIER_CONFIRMED=true` has been set for that confirmed free-tier project. A model metadata response establishes discovery only. It does not confirm the project's remaining quota or a successful live request. [Gemini model API](https://aistudio.google.com/api-reference/models)
+
+The live runner caps the session at ten attempted calls and each operation at five. It starts recovery only from a qualifying created revision with a verified independent audit. One assessment tracks creation, creation audit, recovery and final verification separately. Provider errors or missing usage remain explicit. The old Modal settings remain available and the project does not change provider settings when the runner exits.
+
+For a separately authorized deployment, configure `AI_PROVIDER=gemini`, the exact `AI_MODEL`, the server-side `GEMINI_API_KEY`, and the approved window before setting `AI_ENABLED=true`. Use `GEMINI_MODEL_VERSION` only if a verified Google response uses a different model-version string than the endpoint name. Match it explicitly. Do not put the key in browser environment variables. The planned route continues to use a 165-second run deadline. The Gemini route bypasses the Modal readiness check and still requires the same same-origin request and exact-revision review. [Environment variables](../.env.example) · [Deployment](deployment.md)
+
+## Workhorse limits and evidence
+
+Gemini requests a bounded JSON Schema and role-specific completion allowances. `AI_DRAFT_MAX_COMPLETION_TOKENS` can further cap Workhorse independently, and the managed qualification never requests more than 8,192 output tokens. Task requirements, entity limits, numeric constraints and final verification still apply. The original run-5 Workhorse response timed out without a body, so neither repetition nor whitespace has been established as the cause. The native streaming path now records chunks, time to first visible output, non-whitespace characters and the longest whitespace run. It aborts a stream that exceeds the byte bound or emits 2,048 consecutive whitespace characters. Partial content can be retained in the private sanitized journal. A partial result can never become a candidate. Raw reasoning is discarded. [Gemini structured streaming](https://aistudio.google.com/docs/structured-output#streaming) · [Frontend integration](frontend-integration.md)

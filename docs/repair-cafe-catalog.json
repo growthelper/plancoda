@@ -1,0 +1,119 @@
+{
+  "evidence": [
+    {
+      "id": "entered-prices",
+      "kind": "entered",
+      "source": "Benchmark organizer input",
+      "detail": "Illustrative fixed USD figures supplied for the test. All fees are entered. No supplier or venue statements are implied."
+    }
+  ],
+  "resources": [
+    {
+      "id": "community-hall",
+      "label": "Community Hall",
+      "exclusive": true,
+      "capacity": null
+    }
+  ],
+  "costs": [
+    {
+      "id": "hall-rental",
+      "label": "Community Hall rental",
+      "paid": 0,
+      "optional": false,
+      "changeBy": null,
+      "commitment": "locked",
+      "selection": "hall-rental-standard",
+      "options": [
+        {
+          "id": "hall-rental-standard",
+          "label": "Community Hall rental",
+          "quantity": 1,
+          "allInUnitPrice": 70000,
+          "additionalFees": 0,
+          "guestsCovered": null,
+          "evidenceId": "entered-prices",
+          "timing": [],
+          "followup": null
+        }
+      ]
+    },
+    {
+      "id": "clinic-meals",
+      "label": "Standard lunch service",
+      "paid": 0,
+      "optional": false,
+      "changeBy": null,
+      "commitment": "uncommitted",
+      "selection": "clinic-meals-standard",
+      "options": [
+        {
+          "id": "clinic-meals-standard",
+          "label": "Standard lunch service",
+          "quantity": 1,
+          "allInUnitPrice": 41000,
+          "additionalFees": 0,
+          "guestsCovered": 72,
+          "evidenceId": "entered-prices",
+          "timing": [],
+          "followup": null
+        },
+        {
+          "id": "clinic-meals-alternative-1",
+          "label": "Simplified service",
+          "quantity": 1,
+          "allInUnitPrice": 27000,
+          "additionalFees": 0,
+          "guestsCovered": 72,
+          "evidenceId": "entered-prices",
+          "timing": [],
+          "followup": null
+        }
+      ]
+    },
+    {
+      "id": "repair-kits",
+      "label": "Tool and parts kits",
+      "paid": 0,
+      "optional": false,
+      "changeBy": null,
+      "commitment": "locked",
+      "selection": "repair-kits-standard",
+      "options": [
+        {
+          "id": "repair-kits-standard",
+          "label": "Tool and parts kits",
+          "quantity": 1,
+          "allInUnitPrice": 28000,
+          "additionalFees": 0,
+          "guestsCovered": null,
+          "evidenceId": "entered-prices",
+          "timing": [],
+          "followup": null
+        }
+      ]
+    },
+    {
+      "id": "welcome-banner",
+      "label": "Entrance banner",
+      "paid": 0,
+      "optional": true,
+      "changeBy": null,
+      "commitment": "uncommitted",
+      "selection": "welcome-banner-standard",
+      "options": [
+        {
+          "id": "welcome-banner-standard",
+          "label": "Entrance banner",
+          "quantity": 1,
+          "allInUnitPrice": 11000,
+          "additionalFees": 0,
+          "guestsCovered": null,
+          "evidenceId": "entered-prices",
+          "timing": [],
+          "followup": null
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "operationSeconds": 165,
+  "localVerificationSeconds": 3,
+  "teardownSeconds": 25,
+  "launcherHandoffSeconds": 2,
+  "stages": {
+    "mastermind": { "seconds": 35, "tokens": 4096 },
+    "scope-objective": { "seconds": 35, "tokens": 4096 },
+    "draft": { "seconds": 64, "tokens": 8192 },
+    "repair": { "seconds": 35, "tokens": 4096 },
+    "devil": { "seconds": 36, "tokens": 4096 }
+  }
+}

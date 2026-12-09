@@ -1,0 +1,8 @@
+.env*
+!.env.example
+node_modules
+.next
+.git
+docs/screenshots
+.eventiq-local/
+__pycache__/
