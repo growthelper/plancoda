@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { auditSchema, catalogSchema, draftSchema, id, patchSchema, workOrderObjectiveSchema, workOrderSchema, type Catalog, type StreamMetrics } from "../domain/schema";
-import { decisionPrompts, prompts } from "./prompts";
+import { decisionPrompts, neonDraftPrompt, prompts } from "./prompts";
 import { applyFieldCorrection, correctionPacket, createFieldCorrection } from "./field-correction";
 import { redactModelText, sanitizeModelData, type ModelEvidence } from "./model-evidence";
 import { decisionInput, decisionWireSchema, decodeDecisions, fieldIssues, planProtocol, type FieldCorrection, type FieldIssue } from "./planning-contracts";
-import { geminiTransport, openAITransport, QWEN4_FP8, StreamInterrupted, TransportRejection, type Completion, type Effort } from "./model-transport";
+import { bufferedJobTransport, geminiTransport, openAITransport, QWEN4_FP8, StreamInterrupted, TransportRejection, type Completion, type Effort } from "./model-transport";
+import { geminiQualificationFor, isGeminiQualification, isLocalQualification, isMaximumQuality, maximumQuality, neonQualification, qualificationEnvironment } from "./inference-profile";
+import { geminiSchema } from "./gemini-schema";
 
 const schemas = { mastermind: workOrderSchema, "scope-objective": workOrderObjectiveSchema, draft: draftSchema, repair: patchSchema, devil: auditSchema };
 const selectionList = z.array(z.object({ id, optionId: id.nullable() })).max(24);
@@ -103,16 +105,6 @@ export function compatibleSchema(stage: Stage, scope: WireScope = {}) {
   return result;
 }
 
-function managedSchema(schema: Record<string, unknown>): Record<string, unknown> {
-  function translate(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(translate);
-    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) =>
-      key === "const" ? ["enum", [item]] : [key, translate(item)]));
-    return value;
-  }
-  return translate(schema) as Record<string, unknown>;
-}
-
 function rejection(error: unknown, model: string, retainEvidence: boolean, secrets: string[]) {
   if (!(error instanceof TransportRejection)) return error;
   const status = error.status;
@@ -120,7 +112,9 @@ function rejection(error: unknown, model: string, retainEvidence: boolean, secre
   const envelope = payload && typeof payload === "object" && "error" in payload ? payload.error : payload;
   const upstream = envelope && typeof envelope === "object" && "message" in envelope && typeof envelope.message === "string"
     ? envelope.message : "";
-  const hint = /xgrammar|grammar|json.schema|response_format|structured.output/i.test(upstream) ? "Structured output was rejected."
+  const schemaRejected = /xgrammar|grammar|json.schema|response_format|structured.output/i.test(upstream) ||
+    (model.startsWith("gemini-") && /schema produces a constraint/i.test(upstream));
+  const hint = schemaRejected ? "Structured output was rejected."
     : /reasoning.effort|thinking/i.test(upstream) ? "The requested reasoning setting was rejected."
     : /max.*tokens|context length|maximum context/i.test(upstream) ? "The request exceeded an endpoint token limit."
     : status === 429 ? "The endpoint is rate limited."
@@ -143,6 +137,7 @@ function setting(value: string | undefined, fallback: Effort): Effort {
 
 export function providerConfigured(env: Record<string, string | undefined> = process.env) {
   if (env.AI_ENABLED !== "true" || !env.AI_MODEL) return false;
+  if (env.PLANCODA_INFERENCE_PROFILE && !isLocalQualification(env)) return false;
   if (env.AI_PROVIDER === "gemini") return !!env.GEMINI_API_KEY;
   return Boolean((!env.AI_PROVIDER || env.AI_PROVIDER === "openai-compatible") && env.AI_BASE_URL && env.AI_API_KEY);
 }
@@ -154,6 +149,11 @@ function safeResponseId(responseId?: string | null) {
 export function createClient(env: Record<string, string | undefined> = process.env, override: Partial<Efforts> = {}, options: { legacy?: boolean; retainEvidence?: boolean } = {}): AgentClient {
   if (!providerConfigured(env)) throw new Error("Live inference is disconnected. Configure the authorized endpoint on the server.");
   const managed = env.AI_PROVIDER === "gemini";
+  const maximum = isMaximumQuality(env);
+  const geminiTest = isGeminiQualification(env);
+  const qualification = maximum ? maximumQuality : geminiTest ? geminiQualificationFor(env.AI_MODEL) : undefined;
+  const neonTest = qualification === neonQualification;
+  const compactScope = Boolean(qualification) && !neonTest;
   const endpoint = managed ? undefined : new URL(env.AI_BASE_URL!);
   const local = !!endpoint && ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
   if (endpoint && (endpoint.username || endpoint.password || endpoint.search || endpoint.hash || (endpoint.protocol !== "https:" && !local))) {
@@ -161,18 +161,28 @@ export function createClient(env: Record<string, string | undefined> = process.e
   }
   const source = local && env.AI_EVIDENCE_SOURCE === "fixture" ? "fixture" : "inference";
   const model = env.AI_MODEL!;
+  if (qualification && (managed !== geminiTest || model !== qualification.model || options.legacy || Object.keys(override).length ||
+      source !== "inference" || env.VERCEL || env.AI_MODAL_PROXY_KEY || env.AI_MODAL_PROXY_SECRET ||
+      (geminiTest && (neonTest ? env.PLANCODA_NEON_AUTHORIZED_USD !== neonQualification.authorizationUsd : env.GEMINI_FREE_TIER_CONFIRMED !== "true")))) {
+    throw new Error("Local qualification requires the configured model and authorized provider.");
+  }
+  if (qualification) for (const [key, expected] of Object.entries(qualificationEnvironment(geminiTest, model))) {
+    if (env[key] && env[key] !== expected) throw new Error(`${key} conflicts with the local qualification profile.`);
+  }
   if (managed && (!/^gemini-[a-z0-9.-]+$/.test(model) || options.legacy)) throw new Error("Gemini requires a named model and decisions-v2.");
   const useDecisions = !options.legacy;
   const secrets = [env.AI_API_KEY ?? "", env.GEMINI_API_KEY ?? "", env.AI_MODAL_PROXY_KEY ?? "", env.AI_MODAL_PROXY_SECRET ?? "", endpoint?.origin ?? "", endpoint?.toString() ?? ""];
-  const transport = managed ? geminiTransport(env) : openAITransport(env, endpoint!);
+  const transport = maximum ? bufferedJobTransport(env, endpoint!) :
+    managed ? geminiTransport(geminiTest ? { ...env, AI_STREAM_OUTPUT: "false" } : env) : openAITransport(env, endpoint!);
   const reasoning: Efforts = {
-    mastermind: override.mastermind ?? setting(env.AI_MASTERMIND_EFFORT, "high"),
-    workhorse: override.workhorse ?? setting(env.AI_WORKHORSE_EFFORT, "low"),
-    devil: override.devil ?? setting(env.AI_DEVIL_EFFORT, "high"),
+    mastermind: qualification?.effort ?? override.mastermind ?? setting(env.AI_MASTERMIND_EFFORT, "high"),
+    workhorse: qualification?.effort ?? override.workhorse ?? setting(env.AI_WORKHORSE_EFFORT, "low"),
+    devil: qualification?.effort ?? override.devil ?? setting(env.AI_DEVIL_EFFORT, "high"),
   };
-  const tokenLimit = Number(env.AI_MAX_COMPLETION_TOKENS ?? (model === QWEN4_FP8 && useDecisions ? 8192 : 6144));
+  const tokenLimit = qualification?.completionTokens ?? Number(env.AI_MAX_COMPLETION_TOKENS ?? (model === QWEN4_FP8 && useDecisions ? 8192 : 6144));
   if (!Number.isInteger(tokenLimit) || tokenLimit < 2048 || tokenLimit > 32_768) throw new Error("AI_MAX_COMPLETION_TOKENS must be between 2048 and 32768.");
   function reasoningBudget(key: string) {
+    if (maximum) return maximumQuality.thinkingTokens;
     if (!env[key]) return undefined;
     const budget = Number(env[key]);
     if (!Number.isInteger(budget) || budget < 256 || budget > tokenLimit - 1024) {
@@ -208,6 +218,10 @@ export function createClient(env: Record<string, string | undefined> = process.e
     draft: "AI_DRAFT_MAX_COMPLETION_TOKENS", repair: "AI_REPAIR_MAX_COMPLETION_TOKENS", devil: "AI_DEVIL_MAX_COMPLETION_TOKENS",
   } as const;
   for (const stage of Object.keys(limits) as Stage[]) {
+    if (qualification) {
+      limits[stage] = tokenLimit;
+      continue;
+    }
     const configured = env[roleCapEnvironment[stage]];
     const cap = configured ? Number(configured) : limits[stage];
     if (!Number.isInteger(cap) || cap > tokenLimit || cap < (thinkingBudgetFor(stage) ?? 0) + 1024) {
@@ -222,7 +236,7 @@ export function createClient(env: Record<string, string | undefined> = process.e
     async invoke(stage, payload, signal, correction, progress, captureEvidence) {
       const input = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
       const catalog = stage === "draft" ? catalogSchema.safeParse(input.catalog).data : undefined;
-      const normalSchema = useDecisions ? wireSchema(decisionWireSchema(stage, input), managed) : compatibleSchema(stage, {
+      const normalSchema = useDecisions ? wireSchema(decisionWireSchema(stage, input, compactScope), managed) : compatibleSchema(stage, {
         enteredCosts: Boolean(catalog?.costs.length), catalog,
         baseRevision: z.uuid().safeParse(input.baseRevision).data,
         auditIds: stage === "devil" ? boundedIds.safeParse(input.allowedEntityIds).data : undefined,
@@ -231,10 +245,14 @@ export function createClient(env: Record<string, string | undefined> = process.e
       });
       const repair = useDecisions && correction ? correctionPacket(correction, normalSchema) : undefined;
       const selectedSchema = repair?.schema ?? normalSchema;
+      const gemini = managed ? geminiSchema(selectedSchema) : undefined;
+      const neon = managed && model === neonQualification.model;
       const effort = effortFor(stage);
       const thinkingBudget = thinkingBudgetFor(stage);
       const task = useDecisions ? decisionInput(stage, input) : payload;
       const system = repair ? "Repair only the listed fields of a prior planning response. Return each group under its supplied replacement key. For grouped replacements use the supplied field keys within the group. Preserve the other decisions and original constraints. Do not output private reasoning."
+        : compactScope && stage === "mastermind" ? "You are Plancoda’s Mastermind. Use the event data to decide what Workhorse should do about the schedule, budget and checklist. For each, give a concrete event-specific decision and a distinct actionable check for the independent auditor. Name the most consequential trade-off and how it should be resolved. Use budgetFacts as given. Request a simulation only when it would affect a decision. For recovery, scope the proposed changes and preserve commitments. Do not output private reasoning."
+        : neon && stage === "draft" ? neonDraftPrompt
         : useDecisions ? decisionPrompts[stage] : prompts[stage];
       const evidenceOf = (response: Completion, partial = false): ModelEvidence => ({
         status: response.httpStatus ?? null, finishReason: response.finishReason, stream: response.stream,
@@ -244,15 +262,26 @@ export function createClient(env: Record<string, string | undefined> = process.e
       try {
         response = await transport({
           model, effort, thinkingBudget, completionLimit: limits[stage],
-          system: system + " Keep prose concise and avoid echoing input. Return one compact JSON object.",
+          system: system + " Keep prose concise and avoid echoing input. Return one compact JSON object." + (gemini ? ` ${gemini.guide}` : ""),
           prompt: JSON.stringify(repair ? { task, partial: correction!.partial, replacements: repair.targets.map(({ schema: _schema, ...target }) => target) } : task),
-          schema: managed ? managedSchema(selectedSchema) : selectedSchema,
+          schema: gemini?.schema ?? selectedSchema,
           schemaName: `${useDecisions ? "plancoda" : "eventiq"}_${stage}${repair ? "_fields" : ""}`,
         }, signal, progress, options.retainEvidence && captureEvidence
           ? (partial) => captureEvidence(evidenceOf(partial, true), usageOf(partial)) : undefined);
       } catch (error) {
         if (error instanceof StreamInterrupted) {
           throw new ModelOutputError(error.message, usageOf(error.partial), options.retainEvidence ? evidenceOf(error.partial, true) : undefined, undefined, error.partial.stream);
+        }
+        if (qualification && options.retainEvidence && !(error instanceof TransportRejection)) {
+          const detail = (problem: unknown) => problem instanceof Error ?
+            { name: problem.name, message: problem.message, ...("code" in problem ? { code: problem.code } : {}) } : String(problem);
+          const diagnostics = sanitizeModelData({
+            transportError: detail(error), cause: error instanceof Error && error.cause ? detail(error.cause) : undefined,
+            aborted: signal.aborted, reason: signal.aborted ? detail(signal.reason) : undefined,
+          }, secrets);
+          throw new ModelOutputError("The buffered inference call ended without a final response.",
+            { model, responseId: null, inputTokens: null, outputTokens: null, thinkingTokens: null },
+            { status: null, finishReason: null, completion: null, providerError: diagnostics, issues: [] });
         }
         throw rejection(error, model, options.retainEvidence === true, secrets);
       }
@@ -279,7 +308,7 @@ export function createClient(env: Record<string, string | undefined> = process.e
         const value = JSON.parse(content);
         const candidate = repair ? applyFieldCorrection(correction!, repair.targets, value) : value;
         if (!useDecisions) return { output: parseOutput(stage, candidate), usage, evidence, stream };
-        const decoded = decodeDecisions(stage, input, candidate);
+        const decoded = decodeDecisions(stage, input, candidate, compactScope, neon);
         if (decoded.issues) throw invalid(decoded.issues, repair ? undefined :
           createFieldCorrection(candidate, decoded.issues, normalSchema, limits[stage] - (thinkingBudget ?? 0)));
         return { output: parseOutput(stage, decoded.output), usage, evidence, stream };

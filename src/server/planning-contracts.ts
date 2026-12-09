@@ -35,6 +35,14 @@ const scope = z.strictObject({
   reviewChecks: z.array(scopeDecision).min(3).max(9),
   toolQueries: z.array(disruptionSchema).max(2).optional(),
 });
+const scopedDecision = z.strictObject({ decision: scopeDecision, check: scopeDecision });
+const maximumScope = z.strictObject({
+  schedule: scopedDecision,
+  budget: scopedDecision,
+  checklist: scopedDecision,
+  tradeoff: scopeDecision,
+  toolQueries: scope.shape.toolQueries,
+});
 const link = z.string().min(1).max(64);
 const proposal = z.strictObject({
   assumptions: z.array(note).max(12),
@@ -130,7 +138,8 @@ function checkDuration(issues: FieldIssue[], path: FieldIssue["path"], preferred
 }
 
 // Constrain what the model can emit. The decoder separately normalizes historical and misfiled references.
-export function decisionWireSchema(stage: PlanningStage, payload: Record<string, unknown>): z.ZodType {
+export function decisionWireSchema(stage: PlanningStage, payload: Record<string, unknown>, maximumQuality = false): z.ZodType {
+  if (maximumQuality && stage === "mastermind") return maximumScope;
   if (stage === "repair") {
     const scope = correctionScope(payload);
     return repairSchema({ ...scope, allocations: payload.allowAllocationChanges === true ? scope.allocations : [] }, true);
@@ -322,7 +331,7 @@ function canonicalScope(output: z.infer<typeof scope>, payload: Record<string, u
   };
 }
 
-function materializeProposal(raw: Omit<z.infer<typeof proposal>, "allocations"> & { allocations?: z.infer<typeof proposal>["allocations"] }, payload: Record<string, unknown>, issues: FieldIssue[]) {
+function materializeProposal(raw: Omit<z.infer<typeof proposal>, "allocations"> & { allocations?: z.infer<typeof proposal>["allocations"] }, payload: Record<string, unknown>, issues: FieldIssue[], separateSerialExecution: boolean) {
   const brief = briefSchema.parse(payload.brief);
   const catalog = catalogSchema.parse(payload.catalog);
   const pins = draftBindings(brief, catalog);
@@ -400,6 +409,13 @@ function materializeProposal(raw: Omit<z.infer<typeof proposal>, "allocations"> 
     raw.tasks.some((row) => row.due === undefined);
   const timing = { resources: [] as { id: string; choices: string[][] }[], deadlines: [] as { id: string; leadMinutes: number }[],
     durations: [] as { id: string; min: number; max: number }[] };
+  const exclusive = new Set(catalog.resources.filter(({ exclusive }) => exclusive).map(({ id }) => id));
+  const activityIndex = new Map(activities.map((id, index) => [id, index]));
+  function requiredExclusiveResources(index: number) {
+    const row = raw.activities[index];
+    const choices = row.resourceChoices ?? [row.resources ?? catalog.resources.slice(0, 1).map(({ id }) => id)];
+    return (choices[0] ?? []).filter((id) => exclusive.has(id) && choices.every((choice) => choice.includes(id)));
+  }
   let cursor = brief.accessStart;
   return {
     baseRevision: payload.baseRevision,
@@ -441,11 +457,22 @@ function materializeProposal(raw: Omit<z.infer<typeof proposal>, "allocations"> 
         after: (row.after ?? []).map((edge, j) => ({ id: reference(`activity:${edge.slot}`, ["activities", index, "after", j, "slot"], ["activity"]), buffer: edge.buffer })),
       };
     }),
-    tasks: raw.tasks.map(({ links, references, leadMinutes, ...task }, index) => {
+    tasks: raw.tasks.flatMap(({ links, references, leadMinutes, ...task }, index) => {
       checkDeadline(issues, ["tasks", index], task.deadlineKind, leadMinutes);
       if (task.due === undefined) timing.deadlines.push({ id: tasks[index], leadMinutes: leadMinutes ?? 0 });
-      return { ...task, due: task.due ?? brief.accessStart, label: compactLabel(task.label), id: tasks[index], status: "open" as const,
+      const row = { ...task, due: task.due ?? brief.accessStart, label: compactLabel(task.label), id: tasks[index], status: "open" as const,
         ...relationships(links, references, taskKinds, ["tasks", index]) };
+      if (!separateSerialExecution || task.deadlineKind !== "execute" || task.due !== undefined) return [row];
+      const anchors = [...new Set(row.linkedIds)].filter((id) => activityIndex.has(id));
+      const requiredResources = anchors.flatMap((id) => requiredExclusiveResources(activityIndex.get(id)!));
+      if (new Set(requiredResources).size === requiredResources.length) return [row];
+      // One deadline cannot fall inside two serial activities in the same exclusive space.
+      const otherLinks = row.linkedIds.filter((id) => !activityIndex.has(id));
+      return anchors.map((anchor, part) => {
+        const id = part === 0 ? row.id : allocate("task", raw.tasks.length + 1);
+        if (part !== 0) timing.deadlines.push({ id, leadMinutes: 0 });
+        return { ...row, id, linkedIds: [anchor, ...otherLinks], label: compactLabel(`${raw.activities[activityIndex.get(anchor)!].label} · ${task.label}`) };
+      });
     }),
     risks: raw.risks.map(({ links, references, ...risk }, index) => ({
       ...risk, label: compactLabel(risk.label), id: allocate("risk", index + 1), ...relationships(links, references, [...taskKinds, "task"], ["risks", index]),
@@ -668,8 +695,9 @@ function materializeCorrection(raw: z.infer<ReturnType<typeof repairSchema>>, pa
     ...(timing.deadlines.length || timing.resources.length || timing.durations.length ? { timing } : {}) };
 }
 
-export function decodeDecisions(stage: PlanningStage, payload: Record<string, unknown>, candidate: unknown) {
-  const parsed = decisionSchema(stage, payload).safeParse(candidate);
+export function decodeDecisions(stage: PlanningStage, payload: Record<string, unknown>, candidate: unknown, maximumQuality = false, separateSerialExecution = false) {
+  const compactScope = maximumQuality && stage === "mastermind";
+  const parsed = (compactScope ? maximumScope : decisionSchema(stage, payload)).safeParse(candidate);
   if (!parsed.success) return { issues: fieldIssues(parsed.error).map((issue) => {
     const base = issue.path[0] === "tasks" && stage === "draft" ? 2 :
       stage === "repair" && issue.path[0] === "changes" && issue.path[2] === "change" && payload.constructiveTiming === true ? 3 : 0;
@@ -678,8 +706,20 @@ export function decodeDecisions(stage: PlanningStage, payload: Record<string, un
   }) };
   const issues: FieldIssue[] = [];
   let output: unknown;
-  if (stage === "mastermind") output = canonicalScope(parsed.data as z.infer<typeof scope>, payload, issues);
-  if (stage === "draft") output = materializeProposal(parsed.data as z.infer<typeof proposal>, payload, issues);
+  if (compactScope) {
+    const { schedule, budget, checklist, tradeoff, toolQueries } = parsed.data as z.infer<typeof maximumScope>;
+    output = canonicalScope({
+      schedule: schedule.decision, budget: budget.decision, checklist: checklist.decision,
+      priorities: [tradeoff], reviewChecks: [schedule.check, budget.check, checklist.check], toolQueries,
+    }, payload, issues);
+    const areas = ["schedule", "budget", "checklist"];
+    for (const issue of issues) {
+      const [field, index] = issue.path;
+      if (field === "reviewChecks" && typeof index === "number") issue.path = [areas[index], "check"];
+      else if (typeof field === "string" && areas.includes(field)) issue.path = [field, "decision"];
+    }
+  } else if (stage === "mastermind") output = canonicalScope(parsed.data as z.infer<typeof scope>, payload, issues);
+  if (stage === "draft") output = materializeProposal(parsed.data as z.infer<typeof proposal>, payload, issues, separateSerialExecution);
   if (stage === "devil") output = materializeCritic(parsed.data as z.infer<typeof critic>, payload, issues);
   if (stage === "repair") output = materializeCorrection(parsed.data as z.infer<ReturnType<typeof repairSchema>>, payload, issues);
   if (stage === "scope-objective") output = parsed.data;

@@ -14,6 +14,7 @@ import { DEFAULT_PLAN_DEADLINE_MS } from "./deadline";
 import { ModelOutputError, parseOutput, type AgentClient, type Output, type Stage, type Usage } from "./provider";
 import { allocateIdentifiers, type FieldCorrection } from "./planning-contracts";
 import { draftFeasibility } from "./draft-feasibility";
+import type { ModelEvidence } from "./model-evidence";
 import qualificationTiming from "../../scripts/focused-qualification.json";
 
 export type RunResult = {
@@ -207,6 +208,8 @@ export async function orchestrate(options: {
   signal: AbortSignal;
   deadlineMs?: number;
   attemptLimit?: number;
+  sharedDeadline?: boolean;
+  capture?: (entry: { runId: string; stage: Stage; revision: string | null; attempt: Attempt; evidence?: ModelEvidence }) => Promise<void>;
   beforeAttempt?: (stage: Stage, label: string) => number | undefined;
   now?: () => string;
   emit?: (event: RunEvent) => void;
@@ -230,6 +233,7 @@ export async function orchestrate(options: {
   const allowed = options.attemptLimit ?? 5;
   if (!Number.isInteger(allowed) || allowed < 1 || allowed > 5) throw new Error("An operation supports one to five model attempts.");
   const remaining = () => allowed - attempts.length;
+  const sharedDeadline = options.sharedDeadline === true;
   const parent = mode === "create" ? null : request.plan;
   const name = request.mode === "create" ? request.brief.type : request.plan.brief.type;
 
@@ -265,6 +269,7 @@ export async function orchestrate(options: {
     let status: Attempt["status"] = "success";
     let finding = "";
     let stream: StreamMetrics | undefined;
+    let evidence: ModelEvidence | undefined;
     let usage: Usage = { model: client.model, responseId: null, inputTokens: null, outputTokens: null, thinkingTokens: null };
     try {
       const reply = await client.invoke(stage, payload, attemptSignal, correction, (metrics) => {
@@ -273,6 +278,7 @@ export async function orchestrate(options: {
       });
       stream = reply.stream ?? stream;
       usage = reply.usage;
+      evidence = reply.evidence;
       attemptSignal.throwIfAborted();
       const output = parseOutput(stage, reply.output);
       finding = concise(stage, output);
@@ -281,7 +287,7 @@ export async function orchestrate(options: {
     } catch (error) {
       status = "error";
       entries.push({ type: "attempt-error", attempt });
-      if (error instanceof ModelOutputError) { usage = error.usage; stream = error.stream ?? stream; }
+      if (error instanceof ModelOutputError) { usage = error.usage; stream = error.stream ?? stream; evidence = error.evidence; }
       finding = deadline.aborted ? "Operation deadline reached." : options.signal.aborted ? "Operation cancelled."
         : attemptDeadline?.aborted ? "The call reached its time limit with time reserved for independent review." : publicError(error);
       throw new Error(finding, { cause: error });
@@ -289,6 +295,7 @@ export async function orchestrate(options: {
       const record: Attempt = { stage: label, role, attempt, status, latencyMs: Math.round(performance.now() - begin), finding, requestedEffort: client.effortFor?.(stage),
         requestedThinkingTokens: client.thinkingBudgetFor?.(stage), requestedCompletionTokens: client.completionLimitFor?.(stage), stream, ...usage };
       attempts.push(record);
+      await options.capture?.({ runId, stage, revision: referencedRevision(payload), attempt: record, evidence });
       emit({ type: "attempt", record });
     }
   }
@@ -299,19 +306,20 @@ export async function orchestrate(options: {
     } catch (error) {
       const cause = error instanceof Error ? error.cause : null;
       if (!client.protocol || !(cause instanceof ModelOutputError) || !cause.correction || signal.aborted || remaining() < reserve + 1) throw error;
-      const stages = qualificationTiming.stages;
-      let downstreamSeconds = 0;
-      if (reserve) downstreamSeconds += stages.devil.seconds;
-      if (stage === "mastermind" && mode === "create") downstreamSeconds += stages.draft.seconds;
-      if (mode === "recover" && reserve >= 2) downstreamSeconds += stages.repair.seconds;
-      if (mode === "recover" && reserve >= 3) downstreamSeconds += stages.devil.seconds;
-      const window = Math.floor(deadlineMs - (performance.now() - started) -
-        (downstreamSeconds + qualificationTiming.localVerificationSeconds) * 1000);
-      const estimatedTokens = (cause.correction.estimatedTokens ?? 2048) + (client.thinkingBudgetFor?.(stage) ?? 0);
-      const estimatedMs = 8_000 + Math.ceil(estimatedTokens * 1000 / 100);
-      if (window < estimatedMs) {
-        transition("correction", "The grouped correction could not fit while reserving time for required downstream stages.", referencedRevision(payload));
-        throw error;
+      let window: number | undefined;
+      if (!sharedDeadline) {
+        const stages = qualificationTiming.stages;
+        let downstreamSeconds = qualificationTiming.localVerificationSeconds;
+        if (reserve) downstreamSeconds += stages.devil.seconds;
+        if (stage === "mastermind" && mode === "create") downstreamSeconds += stages.draft.seconds;
+        if (mode === "recover" && reserve >= 2) downstreamSeconds += stages.repair.seconds;
+        if (mode === "recover" && reserve >= 3) downstreamSeconds += stages.devil.seconds;
+        window = Math.floor(deadlineMs - (performance.now() - started) - downstreamSeconds * 1000);
+        const estimatedTokens = (cause.correction.estimatedTokens ?? 2048) + (client.thinkingBudgetFor?.(stage) ?? 0);
+        if (window < 8_000 + Math.ceil(estimatedTokens * 1000 / 100)) {
+          transition("correction", "The grouped correction could not fit while reserving time for required downstream stages.", referencedRevision(payload));
+          throw error;
+        }
       }
       const fields = cause.correction.issues.map(({ path }) => path.join(".")).join(", ");
       transition("correction", `Requested replacements for ${fields}. Other decisions are preserved.`, referencedRevision(payload));
@@ -562,8 +570,9 @@ export async function orchestrate(options: {
       const scheduleFailure = timing && checks.find(({ ruleId }) => ruleId === "draft-schedule-inconclusive");
       if (timing && scheduleFailure) {
         const { stages, localVerificationSeconds } = qualificationTiming;
-        const window = Math.floor(deadlineMs - (performance.now() - started) - (stages.devil.seconds + localVerificationSeconds) * 1000);
-        if (remaining() < 2 || window < stages.repair.seconds * 1000) {
+        const reserveMs = sharedDeadline ? 0 : (stages.devil.seconds + localVerificationSeconds) * 1000;
+        const window = Math.floor(deadlineMs - (performance.now() - started) - reserveMs);
+        if (remaining() < 2 || window < (sharedDeadline ? 1 : stages.repair.seconds * 1000)) {
           return result("needs-attention", "The proposed schedule is infeasible and there is insufficient time or attempts for a correction and independent audit.");
         }
         const editable = new Set(provisionalTimingActivityIds(plan));

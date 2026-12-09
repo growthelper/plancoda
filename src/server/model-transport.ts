@@ -1,6 +1,8 @@
 import OpenAI from "openai";
 import { modalProxyHeaders } from "./modal-serving";
+import { isGeminiQualification, maximumQuality, neonQualification } from "./inference-profile";
 import type { StreamMetrics } from "../domain/schema";
+import { setTimeout as delay } from "node:timers/promises";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "none";
 export type ModelRequest = {
@@ -137,6 +139,59 @@ export function openAITransport(env: ModelEnvironment, endpoint: URL): Transport
   };
 }
 
+export function bufferedJobTransport(env: ModelEnvironment, endpoint: URL): Transport {
+  const base = new URL(endpoint);
+  if (base.pathname.replace(/\/$/, "") !== "/v1") throw new Error("Maximum-quality requires the gateway's /v1 base URL.");
+  return async (request, signal) => {
+    const job = new URL(`/qualification/jobs/${crypto.randomUUID()}`, base);
+    const headers = { Authorization: `Bearer ${env.AI_API_KEY}`, "Content-Type": "application/json" };
+    const attempt = AbortSignal.any([signal, AbortSignal.timeout(maximumQuality.sessionMs)]);
+    const exchange = (method: string, body?: string) => fetch(job, {
+      method, body, headers, redirect: "error", cache: "no-store",
+      signal: AbortSignal.any([attempt, AbortSignal.timeout(30_000)]),
+    });
+    let delivered = false;
+    try {
+      const accepted = await exchange("POST", JSON.stringify({
+        model: request.model, stream: false, max_completion_tokens: request.completionLimit,
+        thinking_token_budget: request.thinkingBudget, chat_template_kwargs: {
+          reasoning_effort: request.effort, enable_thinking: true,
+        },
+        messages: [{ role: "system", content: request.system }, { role: "user", content: request.prompt }],
+        response_format: { type: "json_schema", json_schema: { name: request.schemaName, strict: true, schema: request.schema } },
+      }));
+      if (accepted.status !== 202) throw new TransportRejection(accepted.status, await accepted.json().catch(() => null));
+      await accepted.body?.cancel();
+      for (;;) {
+        await delay(1_000, undefined, { signal: attempt });
+        // Retrying a status read never triggers another invocation.
+        const response = await exchange("GET").catch(() => {
+          attempt.throwIfAborted();
+          return null;
+        });
+        if (!response) continue;
+        if (response.status === 202 || [502, 503, 504].includes(response.status) && !response.headers.has("x-plancoda-job-result")) {
+          await response.body?.cancel();
+          continue;
+        }
+        const data = await response.json();
+        delivered = true;
+        if (!response.ok) throw new TransportRejection(response.status, data);
+        const choice = data.choices?.[0];
+        return {
+          ...empty(), httpStatus: response.status, model: data.model, responseId: data.id,
+          inputTokens: data.usage?.prompt_tokens ?? null, outputTokens: data.usage?.completion_tokens ?? null,
+          thinkingTokens: data.usage?.completion_tokens_details?.reasoning_tokens ?? null,
+          finishReason: choice?.finish_reason ?? null, content: choice?.message?.content ?? null,
+        };
+      }
+    } finally {
+      if (!delivered) await fetch(job, { method: "DELETE", headers, redirect: "error", signal: AbortSignal.timeout(2_000) })
+        .then((response) => response.body?.cancel(), () => undefined).catch(() => undefined);
+    }
+  };
+}
+
 type GeminiPart = { text?: unknown; thought?: boolean };
 export type GeminiResponse = {
   responseId?: string; modelVersion?: string; candidates?: { index?: number; content?: { parts?: GeminiPart[] }; finishReason?: string }[];
@@ -197,12 +252,29 @@ export function geminiTransport(env: ModelEnvironment): Transport {
   const useStreaming = env.AI_STREAM_OUTPUT !== "false";
   return async (request, signal, progress, capture) => {
     const dispatch = useStreaming ? "streamGenerateContent?alt=sse" : "generateContent";
-    const response = await fetch(`${GEMINI_API}/models/${encodeURIComponent(request.model)}:${dispatch}`, {
+    const base = `${GEMINI_API}/models/${encodeURIComponent(request.model)}`;
+    const headers = { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! };
+    const body = { systemInstruction: { parts: [{ text: request.system }] }, contents: [{ role: "user", parts: [{ text: request.prompt }] }],
+      generationConfig: { responseMimeType: "application/json", responseJsonSchema: request.schema, maxOutputTokens: request.completionLimit,
+        candidateCount: 1, thinkingConfig: { thinkingLevel: request.effort.toUpperCase(), includeThoughts: false } } };
+    if (isGeminiQualification(env) && request.model === neonQualification.model) {
+      const counted = await fetch(`${base}:countTokens`, {
+        method: "POST", redirect: "error", headers, signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+        body: JSON.stringify({ generateContentRequest: { model: `models/${request.model}`, ...body } }),
+      });
+      const result = await counted.json().catch(() => null);
+      if (!counted.ok) throw new TransportRejection(counted.status, result, counted.headers.get("x-goog-request-id"));
+      const count = result?.totalTokens;
+      if (!Number.isSafeInteger(count) || count <= 0 || count > neonQualification.inputTokens) {
+        throw new TransportRejection(422, { error: {
+          message: "The Neon qualification requires a verified prompt within the authorized input token limit.",
+          inputTokenLimit: neonQualification.inputTokens, countedInputTokens: Number.isSafeInteger(count) ? count : null,
+        } });
+      }
+    }
+    const response = await fetch(`${base}:${dispatch}`, {
       method: "POST", redirect: "error", signal,
-      headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: request.system }] }, contents: [{ role: "user", parts: [{ text: request.prompt }] }],
-        generationConfig: { responseMimeType: "application/json", responseJsonSchema: request.schema, maxOutputTokens: request.completionLimit,
-          candidateCount: 1, thinkingConfig: { thinkingLevel: request.effort.toUpperCase(), includeThoughts: false } } }),
+      headers, body: JSON.stringify(body),
     });
     const result = { ...empty(), httpStatus: response.status, responseId: response.headers.get("x-goog-request-id") };
     if (!response.ok) throw new TransportRejection(response.status, await response.json().catch(() => null), result.responseId);

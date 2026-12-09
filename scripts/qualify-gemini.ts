@@ -1,11 +1,13 @@
 import { appendFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve, relative, isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import type { RunRequest } from "../src/domain/schema";
 import { sanitizeModelData } from "../src/server/model-evidence";
 import { GEMINI_API } from "../src/server/model-transport";
+import { geminiQualification, geminiQualificationFor, maximumQuality, neonQualification, qualificationEnvironment } from "../src/server/inference-profile";
 import { orchestrate, type RunResult } from "../src/server/orchestrate";
 import { createClient, ModelOutputError, type AgentClient } from "../src/server/provider";
 import { qualificationMilestones, qualify } from "./qualification";
@@ -31,22 +33,65 @@ async function metadata(model: string, key: string, signal: AbortSignal) {
   return modelInfo;
 }
 
+async function qualifyInBrowser(brief: string, reportDir: string, model: string, key: string, signal: AbortSignal, neonLimit?: string) {
+  const destination = resolve(reportDir);
+  const underEvidence = relative(resolve(".eventiq-local"), destination);
+  if (!underEvidence || isAbsolute(underEvidence) || underEvidence.split(/[/\\]/)[0] === "..") {
+    throw new Error("Place the browser report in a new directory under .eventiq-local.");
+  }
+  await mkdir(destination, { mode: 0o700 });
+  const cutoff = Date.now() + maximumQuality.sessionMs;
+  const child = spawn(process.execPath, ["--import", "tsx", "scripts/maximum-quality-browser.ts", resolve(brief), destination], {
+    stdio: "inherit",
+    env: {
+      ...process.env, ...qualificationEnvironment(true, model), AI_PROVIDER: "gemini", AI_ENABLED: "true", AI_MODEL: model,
+      GEMINI_API_KEY: key, AI_EVIDENCE_SOURCE: "", AI_MODAL_PROXY_KEY: "", AI_MODAL_PROXY_SECRET: "",
+      PLANCODA_INFERENCE_PROFILE: "gemini-qualification", PLANCODA_LIVE_UNTIL: new Date(cutoff).toISOString(),
+      PLANCODA_MODEL_EVIDENCE_PATH: join(destination, "attempts.ndjson"), PLANCODA_NEON_AUTHORIZED_USD: neonLimit ?? "",
+    },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(maximumQuality.sessionMs)]),
+  });
+  const code = await new Promise<number | null>((done, fail) => child.once("exit", done).once("error", fail));
+  if (code !== 0) process.exitCode = 1;
+  console.log(`Gemini localhost evidence saved to ${destination}.`);
+}
+
 async function main() {
-  const { values } = parseArgs({ options: { model: { type: "string" }, "execute-authorized": { type: "boolean" } }, strict: true });
+  const { values } = parseArgs({ options: { model: { type: "string" }, "execute-authorized": { type: "boolean" },
+    "browser-brief": { type: "string" }, "report-dir": { type: "string" }, "neon-estimated-limit-usd": { type: "string" } }, strict: true });
   const model = values.model ?? "gemini-4-hydrogen";
-  if (!["gemini-4-hydrogen", "gemini-3.8-flash"].includes(model)) throw new Error("Select an explicitly supported free-tier candidate for this qualification.");
+  const neon = model === neonQualification.model;
+  if (![geminiQualification.model, "gemini-3.8-flash", neonQualification.model].includes(model)) throw new Error("Select a supported Gemini model for this qualification.");
   const credential = process.env.GEMINI_API_KEY;
   if (!credential) throw new Error("No Gemini Developer API credential is configured for Plancoda.");
   const key: string = credential;
   const execute = values["execute-authorized"] === true;
-  if (execute && process.env.GEMINI_FREE_TIER_CONFIRMED !== "true") throw new Error("The $0 qualification requires a confirmed free-tier project.");
+  const brief = values["browser-brief"];
+  const reportDir = values["report-dir"];
+  const neonLimit = values["neon-estimated-limit-usd"];
+  if (neon && execute && (neonLimit !== neonQualification.authorizationUsd || !brief || !reportDir)) {
+    throw new Error("The Neon run requires explicit approval of the $1.00 estimated limit, one browser brief and one report directory.");
+  }
+  if (!neon && execute && process.env.GEMINI_FREE_TIER_CONFIRMED !== "true") {
+    throw new Error("The $0 qualification requires a confirmed free-tier project.");
+  }
+  if ((brief || reportDir) && !(brief && reportDir && execute && (neon || model === geminiQualification.model))) {
+    throw new Error("The browser test requires an authorized model, one brief and one report directory.");
+  }
   const stop = new AbortController();
   process.once("SIGTERM", () => stop.abort());
   process.once("SIGINT", () => stop.abort());
-  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(execute ? 330_000 : 15_000)]);
+  const timing = brief ? maximumQuality.sessionMs + 15_000 : execute ? 330_000 : 15_000;
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(timing)]);
   const info = await metadata(model, key, signal);
-  console.log(`${model} · metadata verified · maximum output ${info.outputTokenLimit.toLocaleString()} tokens`);
+  console.log(`${model} · metadata verified · input limit ${info.inputTokenLimit.toLocaleString()} · output limit ${info.outputTokenLimit.toLocaleString()}`);
   if (!execute) return;
+  if (brief && reportDir) {
+    if (info.inputTokenLimit < maximumQuality.contextTokens || info.outputTokenLimit < geminiQualificationFor(model).completionTokens) {
+      throw new Error("The selected model did not advertise the requested browser qualification token limits.");
+    }
+    return qualifyInBrowser(brief, reportDir, model, key, signal, neonLimit);
+  }
 
   const env = { ...process.env, AI_PROVIDER: "gemini", AI_ENABLED: "true", AI_MODEL: model, AI_RESPONSE_FORMAT: "json_schema", AI_STREAM_OUTPUT: "true",
     AI_MAX_COMPLETION_TOKENS: String(Math.min(info.outputTokenLimit, 8192)), AI_DRAFT_MAX_COMPLETION_TOKENS: "" };
@@ -106,7 +151,7 @@ async function main() {
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : "";
-  console.error(/^(No Gemini|The \$0 qualification|Gemini model metadata|Select an explicitly|The credential did not|The selected model did not)/.test(message)
+  console.error(/^(No Gemini|The \$0 qualification|The Neon run requires|Gemini model metadata|Select a supported|The credential did not|The selected model did not|The browser test requires|Place the browser report)/.test(message)
     ? message : "Managed qualification stopped. Review the private assessment if one was created.");
   process.exitCode = 1;
 });

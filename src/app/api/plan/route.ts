@@ -1,5 +1,7 @@
+import { appendFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { runRequestSchema } from "@/domain/schema";
-import { planDeadline } from "@/server/deadline";
+import { geminiQualificationFor, isLocalQualification, maximumQuality, operationDeadline } from "@/server/inference-profile";
 import { orchestrate, type RunEvent } from "@/server/orchestrate";
 import { createClient, providerConfigured } from "@/server/provider";
 import { checkModalReadiness, hostedWindowHasRoom } from "@/server/modal-serving";
@@ -7,6 +9,7 @@ import { checkModalReadiness, hostedWindowHasRoom } from "@/server/modal-serving
 export const runtime = "nodejs";
 export const maxDuration = 180;
 const LIMIT = 400_000;
+let qualificationStarted = false;
 
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
@@ -50,9 +53,14 @@ export async function POST(request: Request) {
   const parsed = runRequestSchema.safeParse(input);
   if (!parsed.success) return Response.json({ message: `Invalid plan input. Check ${parsed.error.issues[0]?.path.join(".") || "the request"}.` }, { status: 422 });
 
-  const deadlineMs = planDeadline(process.env.PLAN_DEADLINE_MS);
   const managed = process.env.AI_PROVIDER === "gemini";
-  if (!hostedWindowHasRoom(process.env, deadlineMs + (managed ? 0 : 4_000))) {
+  const qualification = isLocalQualification(process.env) ? (managed ? geminiQualificationFor(process.env.AI_MODEL) : maximumQuality) : undefined;
+  const journal = qualification ? process.env.PLANCODA_MODEL_EVIDENCE_PATH : undefined;
+  if (qualification && (process.env.VERCEL || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) || !journal || !isAbsolute(journal))) {
+    return Response.json({ message: "Local qualification requires a localhost session with private evidence capture." }, { status: 503 });
+  }
+  const requiredMs = qualification ? maximumQuality.minimumOperationMs + maximumQuality.verificationMs : operationDeadline(process.env);
+  if (!hostedWindowHasRoom(process.env, requiredMs + (managed ? 0 : 4_000))) {
     return Response.json({ message: "The live inference window is closed. Local planning tools are available." }, { status: 503 });
   }
   const readiness = managed ? "ready" : await checkModalReadiness(process.env, request.signal);
@@ -62,9 +70,12 @@ export async function POST(request: Request) {
       : "The authorized Qwen server could not be verified. Your plan is safe." },
     { status: 503, headers: warming ? { "Retry-After": "8" } : undefined });
   }
-  if (!hostedWindowHasRoom(process.env, deadlineMs)) {
+  const deadlineMs = operationDeadline(process.env);
+  if (!hostedWindowHasRoom(process.env, requiredMs)) {
     return Response.json({ message: "The live inference window is closed. Local planning tools are available." }, { status: 503 });
   }
+  if (qualification && qualificationStarted) return Response.json({ message: "This localhost qualification allows one submission." }, { status: 409 });
+  if (qualification) qualificationStarted = true;
   const cancel = new AbortController();
   const signal = AbortSignal.any([request.signal, cancel.signal]);
   const encoder = new TextEncoder();
@@ -75,7 +86,11 @@ export async function POST(request: Request) {
       };
       const keepalive = setInterval(() => emit({ type: "heartbeat" }), 12_000);
       try {
-        const result = await orchestrate({ request: parsed.data, client: createClient(), deadlineMs, signal, emit });
+        const result = await orchestrate({
+          request: parsed.data, client: createClient(process.env, {}, { retainEvidence: Boolean(qualification) }), deadlineMs, signal, emit,
+          sharedDeadline: Boolean(qualification), attemptLimit: qualification?.attempts,
+          capture: journal ? (record) => appendFile(journal, `${JSON.stringify(record)}\n`, { mode: 0o600 }) : undefined,
+        });
         emit({ type: "result", result });
       } catch {
         emit({ type: "error", message: "The inference service could not start. Your saved plan is safe." });

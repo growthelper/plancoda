@@ -1,0 +1,18 @@
+{
+  "model": "Qwen/Qwen4-35B-A3B-FP8",
+  "checkpointRevision": "4d35041fcd017a5608bd83bb65388757919d029c",
+  "vllmVersion": "0.1.dev26393+gf247de72b",
+  "xgrammarVersion": "0.2.9",
+  "reasoningParser": "qwen4",
+  "structuredBackend": "xgrammar",
+  "effort": "xhigh",
+  "contextTokens": 262144,
+  "completionTokens": 32768,
+  "thinkingTokens": 24576,
+  "attempts": 5,
+  "sessionSeconds": 900,
+  "localVerificationSeconds": 15,
+  "startupSeconds": 240,
+  "handoffSeconds": 25,
+  "teardownSeconds": 20
+}
