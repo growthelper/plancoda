@@ -154,3 +154,11 @@ The exact Qwen4-35B-A3B-FP8 checkpoint became ready in 157.570 seconds. The gate
 The live flow stopped before materialization, scheduling or independent audit. Both archived Workhorse responses are replayed offline. The new deadline contract also rejects the eighth completion task’s unnecessary zero lead. The draft’s setup activity names itself as its predecessor.
 
 An offline diagnostic copy relabels seven clearly preparatory tasks, drops the zero lead from the last completion task, and removes only the self-edge. It retains all seven activities, all eight tasks, every duration, and all required and optional flags. The exclusive hall would need 635 activity minutes in a 540-minute window, including 615 minutes of required work. The candidate still fails the venue setup window, misses two predecessor constraints, double-books the hall twice and places teardown outside venue access. No recovery or independent audit ran. [Executable archive replay](../scripts/replay-qualification-archives.ts)
+
+## Run eleven, buffered creation
+
+One authenticated RTX PRO 6000 allocation served the pinned Qwen4 FP8 checkpoint. All roles were configured HIGH. Mastermind was the only role dispatched. The gateway returned HTTP 200, normal stop, 1,154 input tokens and 2,399 completion tokens including 2,025 reasoning tokens. The complete response arrived in 19.074 seconds. Readiness took 155.307 seconds. The launcher confirmed teardown at 183.815 seconds elapsed. The authorized ceiling was $0.97 gross. The provider did not report a metered charge in the run evidence.
+
+Mastermind supplied three assignments, five review checks and one tool query. Its single priority consisted of a comma. The application rejected the work order before Workhorse and the independent audit. There was no created or accepted revision. Recovery was outside this qualification.
+
+Offline replay of the saved completion now identifies `priorities[0]` at the model-response boundary. The existing field repair preserves the remaining decisions and reserves attempts and time for drafting and independent review. A separate fixture exercised both a successful replacement and a second invalid value that stopped before drafting. A punctuation-only priority still fails. This correction has only been exercised offline.

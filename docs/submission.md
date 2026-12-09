@@ -9,16 +9,18 @@ A budget cut is rarely just a spreadsheet edit. If it changes a supplier option 
 **What to try**  
 Open the labeled Northstar Product Summit sample and change the budget from ₹100,000 to ₹85,000. Plancoda finds an entered combination that keeps all 180 guests and the venue, AV, staffing, and transport commitments. It changes the meal selection, drops optional decor, preserves the lunch time, and updates the associated tasks. Try ₹70,000 to see why the entered catalog cannot support that budget with the 10% reserve.
 
+A 25-second recording shows both budget outcomes in the local production build. The sample label stays visible throughout. [Sample walkthrough](media/plancoda-sample.mp4)
+
 **Technology**  
 An original Next.js, React, TypeScript and Tailwind application with Zod contracts, an OpenAI-compatible client configured for `Qwen/Qwen4-35B-A3B-FP8` on Modal, and browser-local revisions. The AI Operations Center shows completed role calls, structured deliverables, independent review, deterministic checks and revision history.
 
 **Current verification**
 
-The production build and local test suite pass. Run eight reached an independent live audit that requested revisions. Run nine stopped on invalid task deadlines. Run ten timed out during streamed delivery of the first role response. The new contracts and duration scheduling were tested locally, including with the archived responses. Live approval remains pending. [Local verification](verification.md) · [Live creation qualification](modal-qualification.md#run-nine-creation-only)
+The production build and desktop/mobile checks passed. Run eleven received a complete live Qwen response, then stopped at an invalid Mastermind priority. Independent live creation approval remains pending. [Verification](verification.md) · [Run eleven](modal-qualification.md#run-eleven-buffered-creation)
 
 **Release and submission checklist**
 
-- [ ] Publish the original source to a public GitHub repository and confirm that its README and [executed prompts](../src/server/prompts.ts) are accessible without signing in.
+- [x] Published the original source and verified anonymous HTTP 200 responses for the [repository](https://github.com/growthelper/plancoda), [README](https://github.com/growthelper/plancoda/blob/main/README.md) and [executed prompts](https://github.com/growthelper/plancoda/blob/main/src/server/prompts.ts).
 - [ ] Verify the deployment from a clean session. Record the public URL, exact model ID, live generation, live recovery and first public request results. [Deployment checks](deployment.md)
 - [ ] Record the three-minute demonstration using the verified deployment and label any sample replay. [Demo script](demo-script.md)
 - [ ] Add the public LinkedIn showcase URL after the owner publishes it and tags Syntax Squad and Hack2skill.
@@ -26,7 +28,7 @@ The production build and local test suite pass. Run eight reached an independent
 
 ## Form fields ready for the handoff
 
-Use **Plancoda — Plans that survive change.** as the project title and the descriptions above for the summary and technology fields. The source package includes [`README.md`](../README.md), the [executed prompts](../src/server/prompts.ts), and the [decision contracts](decision-contracts.md). The public repository, deployment, and LinkedIn URLs are pending. The demo script has a live path after qualification and a separately labeled fixture path. [Demo script](demo-script.md)
+Use **Plancoda — Plans that survive change.** as the project title and the descriptions above for the summary and technology fields. The source package includes [`README.md`](../README.md), the [executed prompts](../src/server/prompts.ts), and the [decision contracts](decision-contracts.md). The public source is available at [growthelper/plancoda](https://github.com/growthelper/plancoda). The deployment and LinkedIn URLs are pending. The demo script has a live path after qualification and a separately labeled fixture path. [Demo script](demo-script.md)
 
 **LinkedIn copy for owner review**
 

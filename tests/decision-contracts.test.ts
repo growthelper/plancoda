@@ -614,3 +614,32 @@ test("a radio studio correction resolves forward activity and task links before 
     }
   }
 });
+
+test("a punctuation-only priority requests only that priority before drafting or independent audit", async () => {
+  for (const correction of [",", work.priorities[0]]) {
+    const stages: string[] = [];
+    const result = await withEndpoint((stage, payload, wire) => {
+      stages.push(stage);
+      if (stage === "mastermind") return respond(wire, { ...work, priorities: [","] });
+      if (stage === "mastermind_fields") {
+        assert.deepEqual(payload.replacements.map((row: { path: unknown }) => row.path), [["priorities", 0]]);
+        assert.equal(payload.partial.schedule, work.schedule);
+        return respond(wire, { [payload.replacements[0].key]: correction });
+      }
+      if (stage === "draft") {
+        assert.deepEqual(payload.work.priorities, work.priorities);
+        return respond(wire, draft);
+      }
+      assert.equal(stage, "devil");
+      return respond(wire, pass);
+    }, () => orchestrate({ request, client: createClient(env), signal: signal() }));
+    if (correction === ",") {
+      assert.deepEqual(stages, ["mastermind", "mastermind_fields"]);
+      assert.equal(result.plan, null);
+    } else {
+      assert.deepEqual(stages, ["mastermind", "mastermind_fields", "draft", "devil"]);
+      assert.equal(result.status, "review");
+      assert.ok(result.plan && await auditMatches(result.plan));
+    }
+  }
+});

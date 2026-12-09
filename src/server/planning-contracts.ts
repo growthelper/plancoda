@@ -14,7 +14,10 @@ const slot = z.number().int().min(1).max(32);
 const concrete = (value: string) => !/^(placeholder|tbd|todo|work\s*order|do work|lorem ipsum)[.!]?$/i.test(value) &&
   !/\[\s*(?:tbd|todo|placeholder|insert [^\]]+)\s*\]/i.test(value);
 const note = text.refine(concrete, "Supply a concrete planning decision.");
-const scopeDecision = scopeDecisionText.refine(concrete, "Supply a concrete planning decision.");
+const scopeDecision = scopeDecisionText.refine(value =>
+  /[\p{L}\p{N}]/u.test(value) && concrete(value),
+  "Name a concrete event decision in words.",
+);
 const displayLabel = z.string().trim().min(1).max(260);
 function compactLabel(label: string) {
   if (label.length <= 110) return label;
@@ -27,8 +30,8 @@ function compactLabel(label: string) {
   return `${separator > 85 ? end.slice(0, separator) : end}…`;
 }
 const scope = z.strictObject({
-  priorities: z.array(scopeDecision).min(1).max(6),
   schedule: scopeDecision, budget: scopeDecision, checklist: scopeDecision,
+  priorities: z.array(scopeDecision).min(1).max(6),
   reviewChecks: z.array(scopeDecision).min(3).max(9),
   toolQueries: z.array(disruptionSchema).max(2).optional(),
 });

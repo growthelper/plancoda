@@ -74,6 +74,6 @@ One venue may contain additional resources, but separate sites, multi-day schedu
 - [Creation and independent approval qualification](docs/deployment.md#next-qualification-creation-and-independent-audit)
 - [Competition judging and submission review](docs/competition-review.md)
 - [Vercel preparation and live benchmark](docs/deployment.md)
-- [Three-minute demo script](docs/demo-script.md)
+- [25-second sample walkthrough](docs/media/plancoda-sample.mp4) and [three-minute demo script](docs/demo-script.md)
 - [Submission draft](docs/submission.md)
 - [Prompt refinements](docs/prompt-notes.md)

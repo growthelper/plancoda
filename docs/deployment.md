@@ -10,7 +10,7 @@ For a separately authorized session on an existing endpoint, `npm run qualify:mo
 
 ### Next qualification, creation and independent audit
 
-Run ten timed out during streamed delivery of the Mastermind response. The next creation-only run uses buffered JSON delivery. These bounds document the runner. A new allocation requires fresh spending authorization. [Run-ten handoff](run-ten.md) · [Archive review](decision-contracts.md#nine-archived-runs)
+Run ten timed out during streamed delivery of the Mastermind response. Run eleven received a complete buffered reply and rejected an unusable priority. Live approval remains pending. [Buffered outcome](modal-qualification.md#run-eleven-buffered-creation) These bounds document the runner. A new allocation requires fresh spending authorization. [Run-ten handoff](run-ten.md) · [Archive review](decision-contracts.md#nine-archived-runs)
 
 ```sh
 python3 scripts/modal-eventiq-run.py --scope creation-only --buffered --describe
