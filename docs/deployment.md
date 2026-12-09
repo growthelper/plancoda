@@ -1,6 +1,6 @@
 # Deployment and live inference
 
-Plancoda’s primary model is Qwen4-35B-A3B-FP8. Use an explicitly authorized endpoint with the exact pinned model and server-side credentials. The investigation separates archived production behavior from the offline-tested profile. [Qwen Workhorse investigation](qwen-workhorse-investigation.md)
+Plancoda’s primary model is Qwen4-35B-A3B-FP8. Use an explicitly authorized endpoint with the exact pinned model and server-side credentials. The investigation separates archived production behavior from the offline-tested profile.
 
 ## Bench test the existing Modal endpoint
 
@@ -10,7 +10,7 @@ For a separately authorized session on an existing endpoint, `npm run qualify:mo
 
 ### Next qualification, creation and independent audit
 
-Run ten timed out during streamed delivery of the Mastermind response. Run eleven received a complete buffered reply and rejected an unusable priority. Live approval remains pending. [Buffered outcome](modal-qualification.md#run-eleven-buffered-creation) These bounds document the runner. A new allocation requires fresh spending authorization. [Run-ten handoff](run-ten.md) · [Archive review](decision-contracts.md#nine-archived-runs)
+Run ten timed out during streamed delivery of the Mastermind response. Run eleven received a complete buffered reply and rejected an unusable priority. Live approval remains pending. [Buffered outcome](modal-qualification.md#run-eleven-buffered-creation) These bounds document the runner. A new allocation requires fresh spending authorization. [Archive review](decision-contracts.md#nine-archived-runs)
 
 ```sh
 python3 scripts/modal-eventiq-run.py --scope creation-only --buffered --describe
@@ -32,7 +32,7 @@ python3 scripts/modal-eventiq-run.py --scope catalog-recovery --qwen-diagnostics
 
 The provisioned timeout is eight minutes. One RTX PRO 6000, four CPU cores, 64 GiB of RAM and the previous conservative 1.75 regional multiplier give an eight-minute compute estimate of $1.28231040 inside the $1.29 gross ceiling. The launcher requires separate spending authorization. It starts one sandbox and performs no automatic restart. [Modal pricing](https://modal.com/pricing)
 
-The [run-seven plan](run-seven.md) freezes this serving profile, lists the corrected five-plus-five call path, and provides the zero-GPU rehearsal.
+The focused serving profile and bounded qualification procedure are documented above.
 
 The assessment records creation, creation audit, recovery and final verification separately. A final audit must identify the exact candidate and include a provider response ID. The runner checks the saved SHA-256 audit binding and reruns deterministic validation before counting it as passed. A skipped stage stays marked `not-run`.
 

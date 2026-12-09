@@ -1,17 +1,17 @@
 # Plancoda submission package
 
-**One-line description**  
+**One-line description**
 Plancoda builds a connected event schedule, budget and checklist, then shows what can change when the budget or guest count moves.
 
-**Project summary**  
+**Project summary**
 A budget cut is rarely just a spreadsheet edit. If it changes a supplier option or removes work, the event schedule and checklist need to change too. Plancoda uses three independent AI roles to scope a one-day event, draft the plan, and review concrete issues. A deterministic engine checks commitments and requirements, then searches the organizer’s entered alternatives. The organizer can compare the revised artifacts and apply the exact reviewed plan locally.
 
-**What to try**  
+**What to try**
 Open the labeled Northstar Product Summit sample and change the budget from ₹100,000 to ₹85,000. Plancoda finds an entered combination that keeps all 180 guests and the venue, AV, staffing, and transport commitments. It changes the meal selection, drops optional decor, preserves the lunch time, and updates the associated tasks. Try ₹70,000 to see why the entered catalog cannot support that budget with the 10% reserve.
 
 A 25-second recording shows both budget outcomes in the local production build. The sample label stays visible throughout. [Sample walkthrough](media/plancoda-sample.mp4)
 
-**Technology**  
+**Technology**
 An original Next.js, React, TypeScript and Tailwind application with Zod contracts, an OpenAI-compatible client configured for `Qwen/Qwen4-35B-A3B-FP8` on Modal, and browser-local revisions. The AI Operations Center shows completed role calls, structured deliverables, independent review, deterministic checks and revision history.
 
 **Current verification**
@@ -24,7 +24,7 @@ The production build and desktop/mobile checks passed. Run eleven received a com
 - [ ] Verify the deployment from a clean session. Record the public URL, exact model ID, live generation, live recovery and first public request results. [Deployment checks](deployment.md)
 - [ ] Record the three-minute demonstration using the verified deployment and label any sample replay. [Demo script](demo-script.md)
 - [ ] Add the public LinkedIn showcase URL after the owner publishes it and tags Syntax Squad and Hack2skill.
-- [ ] Enter the completed fields and links on Hack2skill only under confirmed organizer guidance, and retain the receipt. The two published Devpost times have passed. The earlier dashboard countdown indicated a later portal window whose eligibility is unconfirmed. No submission receipt is available here. [Deadline comparison](competition-review.md) · [Official requirements](https://promptwarsxsyntaxsquad.devpost.com/#requirements)
+- [ ] Enter the completed fields and links on Hack2skill only under confirmed organizer guidance, and retain the receipt. The two published Devpost times have passed. The earlier dashboard countdown indicated a later portal window whose eligibility is unconfirmed. No submission receipt is available here. [Official requirements](https://promptwarsxsyntaxsquad.devpost.com/#requirements)
 
 ## Form fields ready for the handoff
 
